@@ -352,12 +352,11 @@ export function cycleDirections(entries: OverUnderEntries): Direction[] {
         entries.ready(direction, direction === 'DIGITOVER' ? 2 : 7)
     );
 }
-export function cycleSignal(m: DigitMarket, state: RecoveryState, now: number): Signal | undefined {
+export function cycleSignal(m: DigitMarket, state: RecoveryState, now: number, requested?: Direction): Signal | undefined {
     if (state.momentumPending ?? (state.streak > 0 || (state.deficit || 0) > 0))
         return chooseParityRecovery([m], state, now);
     if (!m.ready(now) || now < state.pauseUntil || m.received <= state.countAfter) return;
-    if (state.lockedSymbol && m.symbol !== state.lockedSymbol) return;
-    const direction = cycleDirections(m.entries).find(d => !state.lockedDirection || state.lockedDirection === d);
+    const direction = cycleDirections(m.entries).find(d => !requested || requested === d);
     return direction ? signalOn(m, direction, direction === 'DIGITOVER' ? '2' : '7', false, true) : undefined;
 }
 export function momentumSignal(m: DigitMarket, state: RecoveryState, now: number): Signal | undefined {
@@ -507,16 +506,20 @@ export function chooseSignal(
         return candidates.sort((a, b) => share(b) - share(a))[0];
     }
     if (config.strategy === 'over2-under7') {
-        if (state.lockedSymbol) {
-            const selected = markets.find(m => m.symbol === state.lockedSymbol);
-            return selected ? cycleSignal(selected, state, now) : undefined;
+        let strongestShare = -1;
+        let strongest: Signal[] = [];
+        for (const market of markets) {
+            for (const direction of ['DIGITOVER', 'DIGITUNDER'] as const) {
+                const signal = cycleSignal(market, state, now, direction);
+                if (!signal) continue;
+                const share = market.entries.readings[`${direction}:${signal.barrier}`].percentage;
+                if (share > strongestShare) {
+                    strongestShare = share;
+                    strongest = [signal];
+                } else if (share === strongestShare) strongest.push(signal);
+            }
         }
-        const eligible = markets.map(m => cycleSignal(m, state, now)).filter((signal): signal is Signal => !!signal);
-        // Every candidate has passed both the full entry rules and freshness checks.
-        // Randomize ties rather than privileging the feed whose tick arrived last.
-        return eligible.length
-            ? eligible[Math.min(eligible.length - 1, Math.floor(random() * eligible.length))]
-            : undefined;
+        return strongest[Math.min(strongest.length - 1, Math.floor(random() * strongest.length))];
     }
     const pick = <T>(rows: T[]) => rows[Math.min(rows.length - 1, Math.floor(random() * rows.length))];
     const groups: Signal[][] = [];

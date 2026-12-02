@@ -592,7 +592,7 @@ export class DigitStrategyEngine {
             );
         }
         if (this.state.settings.strategy === 'over2-under7') {
-            const fresh = cycleSignal(market, this.state.recovery, this.now());
+            const fresh = cycleSignal(market, this.state.recovery, this.now(), signal.direction);
             return (
                 fresh?.direction === signal.direction &&
                 fresh.barrier === signal.barrier &&
@@ -964,14 +964,6 @@ export class DigitStrategyEngine {
                 ? { lockedSymbol: p.signal.symbol, lockedDirection: p.signal.direction, recoveryLocked: true }
                 : {}),
         };
-        if (this.state.settings.strategy === 'over2-under7' && !pause) {
-            const batchMarket = this.state.recovery.batchMarket || (!p.signal.recovery ? p.signal.symbol : undefined);
-            const batchDirection =
-                this.state.recovery.batchDirection || (!p.signal.recovery ? p.signal.direction : undefined);
-            Object.assign(recovery, { batchMarket, batchDirection });
-            if (!momentumPending)
-                Object.assign(recovery, { lockedSymbol: batchMarket, lockedDirection: batchDirection });
-        }
         if (p.signal.recovery && profit > 0) {
             next = cents(this.state.settings.stake);
             this.log('Recovery win complete. Returning to normal entries at the starting stake.');

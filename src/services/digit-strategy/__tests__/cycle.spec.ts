@@ -46,7 +46,7 @@ describe('HIT AND RUN entry rules', () => {
             'DIGITOVER'
         );
     });
-    it('scans both normal directions and requires parity formation before recovery', () => {
+    it('scans both normal directions and waits for a qualified momentum recovery', () => {
         const over = market(),
             under = market(true);
         under.symbol = 'R_50';
@@ -55,14 +55,7 @@ describe('HIT AND RUN entry rules', () => {
         expect(chooseSignal([under], recovery, settings, 10000)?.direction).toBe('DIGITUNDER');
         const locked = { ...recovery, streak: 1, lockedSymbol: 'R_100', lockedDirection: 'DIGITOVER' as const };
         expect(chooseSignal([under], locked, settings, 10000)).toBeUndefined();
-        expect(cycleSignal(over, locked, 10000)).toBeUndefined();
-        over.parityMomentum.DIGITODD = { percentage: 52, change: 0.1, run: 3, armed: true, epoch: over.epoch };
-        expect(cycleSignal(over, locked, 10000)).toMatchObject({
-            direction: 'DIGITODD',
-            recovery: true,
-            formation: true,
-        });
-        expect(cycleSignal(over, locked, 14000)).toBeUndefined();
+        expect(chooseSignal([over], locked, settings, 10000)).toBeUndefined();
         expect(() => validateSettings({ ...settings, strategy: 'bad' } as never)).toThrow('Invalid trading strategy');
     });
 });
@@ -94,7 +87,7 @@ describe('HIT AND RUN direction selection across fresh analyses', () => {
         under.entries.reset();
         expect(chooseSignal([over, under], recovery, settings, 10000, () => 0.999)?.direction).toBe('DIGITOVER');
     });
-    it('holds Under through recovery, then allows Over after the batch releases the lock', () => {
+    it('holds Under through recovery, then scans both directions again', () => {
         const over = market(),
             under = market(true);
         under.symbol = 'R_50';
@@ -102,10 +95,21 @@ describe('HIT AND RUN direction selection across fresh analyses', () => {
             ...recovery,
             streak: 1,
             lockedSymbol: 'R_50',
-            lockedDirection: 'DIGITODD' as const,
+            lockedDirection: 'DIGITUNDER' as const,
             recoveryLocked: true,
         };
-        expect(chooseSignal([over, under], locked, settings, 10000, () => 0)?.direction).toBe('DIGITODD');
+        expect(chooseSignal([over, under], locked, settings, 10000, () => 0)?.direction).toBe('DIGITUNDER');
         expect(chooseSignal([over, under], recovery, settings, 10000, () => 0)?.direction).toBe('DIGITOVER');
     });
+});
+
+
+it('chooses the strongest qualifying market even with a saved normal batch lock', () => {
+    const over = market();
+    const under = market(true);
+    under.symbol = 'R_50';
+    under.entries.readings['DIGITUNDER:7'].percentage = 90;
+    const saved = { ...recovery, lockedSymbol: over.symbol, lockedDirection: 'DIGITOVER' as const };
+    expect(chooseSignal([over, under], saved, { ...DEFAULT_SETTINGS, strategy: 'over2-under7' }, 10000))
+        .toMatchObject({ symbol: 'R_50', direction: 'DIGITUNDER', barrier: '7' });
 });

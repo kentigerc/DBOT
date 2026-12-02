@@ -89,7 +89,7 @@ export default function Momentum({ hitAndRun = false }: { hitAndRun?: boolean })
     const focus =
         own && state.pending
             ? markets.find(m => m.symbol === state.pending!.signal.symbol)
-            : (state.recovery.recoveryLocked && recovering) || (hitAndRun && !recovering && state.recovery.lockedSymbol)
+            : state.recovery.recoveryLocked && recovering
             ? markets.find(m => m.symbol === state.recovery.lockedSymbol)
             : previews.length
               ? previews[previewIndex % previews.length]
