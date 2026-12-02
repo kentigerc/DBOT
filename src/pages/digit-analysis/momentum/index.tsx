@@ -5,21 +5,22 @@ import useStrategyDraft from '@/hooks/useStrategyDraft';
 import { DEFAULT_SETTINGS, type Settings } from '@/services/digit-strategy/strategy';
 import { getDerivAccount, getDerivSession } from '@/utils/deriv-session';
 import './momentum.scss';
-const defaults = (): Settings => ({
+const defaults = (hitAndRun = false): Settings => ({
     ...DEFAULT_SETTINGS,
-    strategy: 'momentum-70',
+    strategy: hitAndRun ? 'over2-under7' : 'momentum-70',
     hitRecovery: 'same_contract',
     recoveryMode: 'same_contract',
-    multiplier: 2.1,
+    multiplier: hitAndRun ? DEFAULT_SETTINGS.multiplier : 2.1,
     duration: 1,
 });
 const money = (amount: number) => `$${(amount / 100).toFixed(2)}`;
-export default function Momentum() {
+export default function Momentum({ hitAndRun = false }: { hitAndRun?: boolean }) {
+    const titleId = hitAndRun ? 'hit-and-run-title' : 'momentum-title';
     const state = useSyncExternalStore(digitStrategyEngine.subscribe, digitStrategyEngine.getSnapshot);
-    const own = state.settings.strategy === 'momentum-70';
+    const own = state.settings.strategy === (hitAndRun ? 'over2-under7' : 'momentum-70');
     const recovering =
         own && (state.recovery.momentumPending ?? (state.streak > 0 || (state.recovery.deficit || 0) > 0));
-    const [draft, setDraft] = useStrategyDraft(state, defaults, own);
+    const [draft, setDraft] = useStrategyDraft(state, () => defaults(hitAndRun), own);
     const [session, setSession] = useState(getDerivSession());
     const [error, setError] = useState('');
     const [reconcile, setReconcile] = useState('');
@@ -46,7 +47,7 @@ export default function Momentum() {
             if (action === 'stop') await digitStrategyEngine.stop();
             else if (action === 'reset') {
                 await digitStrategyEngine.reset();
-                setDraft(defaults());
+                setDraft(defaults(hitAndRun));
             } else {
                 if (otherSession) throw new Error('Stop and reset the current tool before switching strategies.');
                 await digitStrategyEngine.start(
@@ -88,28 +89,38 @@ export default function Momentum() {
     const focus =
         own && state.pending
             ? markets.find(m => m.symbol === state.pending!.signal.symbol)
-            : state.recovery.recoveryLocked && recovering
+            : (state.recovery.recoveryLocked && recovering) || (hitAndRun && !recovering && state.recovery.lockedSymbol)
             ? markets.find(m => m.symbol === state.recovery.lockedSymbol)
             : previews.length
               ? previews[previewIndex % previews.length]
               : markets[0];
+    const overLabel = recovering ? 'Over 4' : hitAndRun ? 'Over 2' : 'Over 1';
+    const underLabel = recovering ? 'Under 5' : hitAndRun ? 'Under 7' : 'Under 8';
+    const percentage = (market: (typeof markets)[number] | undefined, direction: 'DIGITOVER' | 'DIGITUNDER') => {
+        if (hitAndRun && !recovering)
+            return (market?.digits ?? []).reduce(
+                (share, digit) => share + ((direction === 'DIGITOVER' ? digit.digit > 2 : digit.digit < 7) ? digit.percentage : 0),
+                0
+            );
+        return (recovering ? market?.recoveryMomentum?.[direction] : market?.momentum?.[direction])?.percentage ?? 0;
+    };
     const trades = own ? [...state.trades].reverse() : [];
     return (
-        <section className={`momentum${recovering ? ' momentum--recovering' : ''}`} aria-labelledby='momentum-title'>
+        <section className={`momentum${hitAndRun ? ' momentum--hit-run' : ''}${recovering ? ' momentum--recovering' : ''}`} aria-labelledby={titleId}>
             <header className='momentum__heading'>
                 <div>
-                    <span className='momentum__eyebrow'>LIVE MARKET DESK</span>
-                    <h2 id='momentum-title'>
-                        Momentum <span>70</span>
+                    {!hitAndRun && <span className='momentum__eyebrow'>LIVE MARKET DESK</span>}
+                    <h2 id={titleId}>
+                        {hitAndRun ? 'Hit and Run' : <>Momentum <span>70</span></>}
                     </h2>
-                    <p>Over 1 & Under 8 · Three-win batches · Over 4 / Under 5 recovery</p>
+                    <p>{hitAndRun ? 'Over 2 & Under 7' : 'Over 1 & Under 8'} · Three-win batches · Over 4 / Under 5 recovery</p>
                 </div>
                 <span className={`momentum__status${own && state.active ? ' is-live' : ''}`}>
                     {own && state.active ? 'LIVE SESSION' : 'READY WHEN YOU ARE'}
                 </span>
             </header>
             <div className='momentum__body'>
-                <aside className='momentum__controls' aria-label='Momentum 70 controls'>
+                <aside className='momentum__controls' aria-label={hitAndRun ? 'Hit and Run controls' : 'Momentum 70 controls'}>
                     <h3>Your session</h3>
                     {field('Starting stake (USD)', 'stake', 0.35)}
                     {field('Martingale multiplier', 'multiplier', 1)}
@@ -124,7 +135,7 @@ export default function Momentum() {
                             value={draft.duration}
                             onChange={e => setDraft(previous => ({ ...previous, duration: Number(e.target.value) }))}
                         >
-                            {[1, 2, 3, 4, 5].map(n => (
+                            {(hitAndRun ? [1, 2] : [1, 2, 3, 4, 5]).map(n => (
                                 <option key={n} value={n}>
                                     {n} {n === 1 ? 'tick' : 'ticks'}
                                 </option>
@@ -136,7 +147,7 @@ export default function Momentum() {
                             disabled={!session.authenticated || (own && state.active) || otherSession}
                             onClick={() => void command('run')}
                         >
-                            RUN MOMENTUM
+                            {hitAndRun ? 'RUN' : 'RUN MOMENTUM'}
                         </button>
                         <button disabled={!own || !busy} onClick={() => void command('stop')}>
                             STOP
@@ -177,8 +188,10 @@ export default function Momentum() {
                     )}
                     {own && (state.recovery.deficit || 0) > 0 && (
                         <p className='momentum__balance' role='status'>
-                            Recovery balance <strong>{money(state.recovery.deficit || 0)}</strong> · Waiting for the
-                            recovery win on the locked market and contract.
+                            Recovery balance <strong>{money(state.recovery.deficit || 0)}</strong>
+                            {state.recovery.recoveryLocked
+                                ? ' · Waiting for a win on the locked market and contract.'
+                                : ' · Scanning for the first recovery entry.'}
                         </p>
                     )}
                     <p className='momentum__scan-status'>
@@ -191,7 +204,7 @@ export default function Momentum() {
                             <b>01</b> Live market scan
                         </span>
                         <span>
-                            <b>02</b> Rising share
+                            <b>02</b> {hitAndRun ? 'Entry filters' : 'Rising share'}
                         </span>
                         <span>
                             <b>03</b> Entry formation
@@ -205,22 +218,15 @@ export default function Momentum() {
                             const reading = recovering
                                 ? focus?.recoveryMomentum?.[direction]
                                 : focus?.momentum?.[direction];
-                            const percent = reading?.percentage || 0,
-                                change = (recovering ? reading?.rate : reading?.change) || 0;
+                            const percent = percentage(focus, direction);
+                            const label = direction === 'DIGITOVER' ? overLabel : underLabel;
+                            const change = (recovering ? reading?.rate : reading?.change) || 0;
                             return (
                                 <article
                                     key={direction}
                                     className={`momentum__signal ${direction === 'DIGITOVER' ? 'is-over' : 'is-under'}`}
                                 >
-                                    <span>
-                                        {direction === 'DIGITOVER'
-                                            ? recovering
-                                                ? 'OVER 4'
-                                                : 'OVER 1'
-                                            : recovering
-                                              ? 'UNDER 5'
-                                              : 'UNDER 8'}
-                                    </span>
+                                    <span>{label.toUpperCase()}</span>
                                     <strong>
                                         {percent.toFixed(1)}
                                         <small>%</small>
@@ -228,26 +234,32 @@ export default function Momentum() {
                                     <div
                                         className='momentum__meter'
                                         role='meter'
-                                        aria-label={`${direction === 'DIGITOVER' ? (recovering ? 'Over 4' : 'Over 1') : recovering ? 'Under 5' : 'Under 8'} cumulative percentage`}
+                                        aria-label={`${label} cumulative percentage`}
                                         aria-valuemin={0}
                                         aria-valuemax={100}
                                         aria-valuenow={percent}
                                     >
                                         <i style={{ width: `${Math.min(100, percent)}%` }} />
                                     </div>
-                                    <footer>
-                                        <span>
-                                            {change > 0 ? '↑' : change < 0 ? '↓' : '—'} {Math.abs(change).toFixed(recovering ? 3 : 1)}{' '}
-                                            {recovering ? 'pp/s · 10s' : 'pp'}
-                                        </span>
-                                        <span>
-                                            {recovering && state.recovery.recoveryLocked
-                                                ? 'Locked recovery'
-                                                : reading?.armed
-                                                  ? `${reading.run}/${recovering ? 3 : 2} observed`
-                                                  : 'Observing market'}
-                                        </span>
-                                    </footer>
+                                    {hitAndRun && !recovering ? (
+                                        <footer>
+                                            <span>{focus?.entryDirections?.includes(direction) ? 'Entry formation ready' : 'Waiting for entry formation'}</span>
+                                        </footer>
+                                    ) : (
+                                        <footer>
+                                            <span>
+                                                {change > 0 ? '↑' : change < 0 ? '↓' : '—'} {Math.abs(change).toFixed(recovering ? 3 : 1)}{' '}
+                                                {recovering ? 'pp/s · 10s' : 'pp'}
+                                            </span>
+                                            <span>
+                                                {recovering && state.recovery.recoveryLocked
+                                                    ? 'Locked recovery'
+                                                    : reading?.armed
+                                                      ? `${reading.run}/${recovering ? 3 : 2} observed`
+                                                      : 'Observing market'}
+                                            </span>
+                                        </footer>
+                                    )}
                                 </article>
                             );
                         })}
@@ -287,8 +299,8 @@ export default function Momentum() {
                                 <thead>
                                     <tr>
                                         <th>Market</th>
-                                        <th>{recovering ? 'Over 4' : 'Over 1'}</th>
-                                        <th>{recovering ? 'Under 5' : 'Under 8'}</th>
+                                        <th>{overLabel}</th>
+                                        <th>{underLabel}</th>
                                         <th>Feed</th>
                                     </tr>
                                 </thead>
@@ -296,22 +308,8 @@ export default function Momentum() {
                                     {markets.map(m => (
                                         <tr key={m.symbol} className={m.symbol === focus?.symbol ? 'is-selected' : ''}>
                                             <td>{m.name}</td>
-                                            <td>
-                                                {(
-                                                    (recovering ? m.recoveryMomentum?.DIGITOVER : m.momentum?.DIGITOVER)
-                                                        ?.percentage || 0
-                                                ).toFixed(1)}
-                                                %
-                                            </td>
-                                            <td>
-                                                {(
-                                                    (recovering
-                                                        ? m.recoveryMomentum?.DIGITUNDER
-                                                        : m.momentum?.DIGITUNDER
-                                                    )?.percentage || 0
-                                                ).toFixed(1)}
-                                                %
-                                            </td>
+                                            <td>{percentage(m, 'DIGITOVER').toFixed(1)}%</td>
+                                            <td>{percentage(m, 'DIGITUNDER').toFixed(1)}%</td>
                                             <td>{m.ready ? 'Live' : m.status}</td>
                                         </tr>
                                     ))}
@@ -351,8 +349,8 @@ export default function Momentum() {
                                                         : t.direction === 'DIGITODD'
                                                           ? 'Odd'
                                                           : t.direction === 'DIGITOVER'
-                                                            ? `Over ${t.barrier ?? '1'}`
-                                                            : `Under ${t.barrier ?? '8'}`}
+                                                            ? `Over ${t.barrier ?? (hitAndRun ? '2' : '1')}`
+                                                            : `Under ${t.barrier ?? (hitAndRun ? '7' : '8')}`}
                                                     {t.recovery ? ' · Recovery' : ''}
                                                 </small>
                                             </td>

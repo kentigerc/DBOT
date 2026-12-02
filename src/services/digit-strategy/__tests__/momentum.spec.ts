@@ -143,13 +143,14 @@ it('allows repeated digits within the first group and resets a broken recovery p
     expect(chooseSignal([f.m], f.recovery, settings, f.now())).toMatchObject({ barrier: '4' });
 });
 
-it('normalizes only Momentum to the paired recovery policy while retaining its chosen multiplier', () => {
+it('normalizes Momentum and Hit and Run to the paired recovery policy while retaining its chosen multiplier', () => {
     expect(sharedRecoverySettings({ ...settings, recoveryMode: 'parity_percentage', multiplier: 2.5 })).toMatchObject({
         recoveryMode: 'same_contract',
         hitRecovery: 'same_contract',
         multiplier: 2.5,
     });
-    for (const strategy of [undefined, 'over2-under7', 'even-odd'] as const)
+    expect(sharedRecoverySettings({ ...DEFAULT_SETTINGS, strategy: 'over2-under7' }).recoveryMode).toBe('same_contract');
+    for (const strategy of [undefined, 'even-odd'] as const)
         expect(sharedRecoverySettings({ ...DEFAULT_SETTINGS, strategy }).recoveryMode).toBe('parity_percentage');
 });
 it('breaks the formation on an outside digit and never enters from stale or gapped data', () => {
@@ -213,5 +214,20 @@ it('does not repeat recovery solely because a losing recovery left a consecutive
     expect(momentumSignal(f.m, { ...state, streak: 2, momentumPending: false }, f.now())).toMatchObject({
         barrier: '1',
         recovery: false,
+    });
+});
+
+
+it('uses Momentum recovery for Hit and Run even with saved parity settings', () => {
+    const f = recoveryFeed();
+    [7, 7, 0].forEach(digit => f.tick(digit));
+    const hit = { ...DEFAULT_SETTINGS, strategy: 'over2-under7' } as const;
+    expect(chooseSignal([f.m], f.recovery, hit, f.now())).toEqual(
+        chooseSignal([f.m], f.recovery, settings, f.now())
+    );
+    expect(chooseSignal([f.m], f.recovery, hit, f.now())).toMatchObject({
+        direction: 'DIGITOVER',
+        barrier: '4',
+        recovery: true,
     });
 });

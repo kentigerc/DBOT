@@ -77,7 +77,7 @@ export function validateSettings(s: Settings) {
         throw new Error('Invalid recovery method.');
     if (s.strategy !== undefined && !['over2-under7', 'even-odd', 'momentum-70'].includes(s.strategy))
         throw new Error('Invalid trading strategy.');
-    if (s.recoveryMode === 'same_contract' && s.strategy !== 'momentum-70')
+    if (s.recoveryMode === 'same_contract' && !usesMomentumRecovery(s))
         throw new Error('Invalid same-contract strategy settings.');
     if (s.strategy === 'even-odd' && s.recoveryMode !== 'parity_percentage')
         throw new Error('Invalid Even/Odd recovery settings.');
@@ -391,16 +391,16 @@ export function momentumSignal(m: DigitMarket, state: RecoveryState, now: number
           )
         : undefined;
 }
+export function usesMomentumRecovery(settings: Settings): boolean {
+    return settings.strategy === 'momentum-70' || settings.strategy === 'over2-under7';
+}
+
 export function sharedRecoverySettings(settings: Settings): Settings {
+    const momentum = usesMomentumRecovery(settings);
     return {
         ...settings,
-        recoveryMode: settings.strategy === 'momentum-70' ? 'same_contract' : 'parity_percentage',
-        hitRecovery:
-            settings.strategy === 'momentum-70'
-                ? 'same_contract'
-                : settings.strategy === 'over2-under7'
-                  ? 'analysis'
-                  : undefined,
+        recoveryMode: momentum ? 'same_contract' : 'parity_percentage',
+        hitRecovery: momentum ? 'same_contract' : undefined,
         triggerCount: 3,
     };
 }
@@ -438,38 +438,35 @@ export function chooseSignal(
     now: number,
     random = Math.random
 ): Signal | undefined {
-    if (config.strategy !== 'momentum-70' && (state.momentumPending ?? (state.streak > 0 || (state.deficit || 0) > 0)))
-        return chooseParityRecovery(markets, state, now);
-    if (config.strategy === 'momentum-70') {
-        const recovering = state.momentumPending ?? (state.streak > 0 || (state.deficit || 0) > 0);
-        if (recovering) {
-            if (state.recoveryLocked) {
-                const locked = markets.find(m => m.symbol === state.lockedSymbol);
-                return locked ? momentumSignal(locked, state, now) : undefined;
-            }
-            // Rank before checking the formation: a slower market with a ready
-            // pattern must not bypass the fastest qualifying market.
-            const candidates = markets.flatMap(m => {
-                if (!m.ready(now) || now < state.pauseUntil) return [];
-                if (state.recoveryLocked && m.symbol !== state.lockedSymbol) return [];
-                return (['DIGITOVER', 'DIGITUNDER'] as const)
-                    .filter(direction => !state.lockedDirection || direction === state.lockedDirection)
-                    .filter(direction => {
-                        const r = m.recoveryMomentum[direction];
-                        return r.armed && r.percentage >= 52 && (r.rate || 0) > 0;
-                    })
-                    .map(direction => ({ market: m, direction, reading: m.recoveryMomentum[direction] }));
-            });
-            candidates.sort(
-                (a, b) =>
-                    b.reading.rate! - a.reading.rate! ||
-                    b.reading.percentage - a.reading.percentage ||
-                    a.market.symbol.localeCompare(b.market.symbol)
-            );
-            const fastest = candidates[0];
-            if (!fastest) return;
-            return momentumSignal(fastest.market, { ...state, lockedDirection: fastest.direction }, now);
+    if (state.momentumPending ?? (state.streak > 0 || (state.deficit || 0) > 0)) {
+        if (!usesMomentumRecovery(config)) return chooseParityRecovery(markets, state, now);
+        if (state.recoveryLocked) {
+            const locked = markets.find(m => m.symbol === state.lockedSymbol);
+            return locked ? momentumSignal(locked, state, now) : undefined;
         }
+        // Rank before checking the formation: a slower market with a ready
+        // pattern must not bypass the fastest qualifying market.
+        const candidates = markets.flatMap(m => {
+            if (!m.ready(now) || now < state.pauseUntil) return [];
+            return (['DIGITOVER', 'DIGITUNDER'] as const)
+                .filter(direction => !state.lockedDirection || direction === state.lockedDirection)
+                .filter(direction => {
+                    const r = m.recoveryMomentum[direction];
+                    return r.armed && r.percentage >= 52 && (r.rate || 0) > 0;
+                })
+                .map(direction => ({ market: m, direction, reading: m.recoveryMomentum[direction] }));
+        });
+        candidates.sort(
+            (a, b) =>
+                b.reading.rate! - a.reading.rate! ||
+                b.reading.percentage - a.reading.percentage ||
+                a.market.symbol.localeCompare(b.market.symbol)
+        );
+        const fastest = candidates[0];
+        if (!fastest) return;
+        return momentumSignal(fastest.market, { ...state, lockedDirection: fastest.direction }, now);
+    }
+    if (config.strategy === 'momentum-70') {
         return markets
             .map(m => momentumSignal(m, state, now))
             .filter((s): s is Signal => !!s)

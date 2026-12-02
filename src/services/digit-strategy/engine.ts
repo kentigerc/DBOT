@@ -18,6 +18,7 @@ import {
     type Settings,
     type Signal,
     validateSettings,
+    usesMomentumRecovery,
 } from './strategy';
 
 type Packet = Record<string, any>; // Deriv's compatibility transport supplies legacy and modern fields.
@@ -240,7 +241,8 @@ export class DigitStrategyEngine {
                         validateSettings(data.settings);
                         data.settings = sharedRecoverySettings(data.settings);
                         if (
-                            data.settings.strategy === 'momentum-70' &&
+                            usesMomentumRecovery(data.settings) &&
+                            (data.recovery?.momentumPending ?? (data.streak > 0 || data.recovery?.deficit > 0)) &&
                             data.recovery &&
                             !['DIGITOVER', 'DIGITUNDER'].includes(data.recovery.lockedDirection)
                         ) {
@@ -855,7 +857,7 @@ export class DigitStrategyEngine {
                     ...this.state.recovery,
                     lockedSymbol: p.signal.symbol,
                     lockedDirection: p.signal.direction,
-                    recoveryLocked: (this.state.settings.strategy === 'momentum-70'
+                    recoveryLocked: (usesMomentumRecovery(this.state.settings)
                         ? ['DIGITOVER', 'DIGITUNDER']
                         : ['DIGITEVEN', 'DIGITODD']
                     ).includes(p.signal.direction),
@@ -941,7 +943,7 @@ export class DigitStrategyEngine {
                   ? this.state.batch + 1
                   : this.state.batch;
         const pause = batch >= 3 && !momentumPending;
-        const momentum = this.state.settings.strategy === 'momentum-70';
+        const momentum = usesMomentumRecovery(this.state.settings);
         const validRecoveryDirection = (momentum ? ['DIGITOVER', 'DIGITUNDER'] : ['DIGITEVEN', 'DIGITODD']).includes(
             p.signal.direction
         );

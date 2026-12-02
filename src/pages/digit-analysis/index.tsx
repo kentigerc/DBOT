@@ -156,7 +156,7 @@ export default function DigitAnalysis({ active = true }: { active?: boolean }) {
                     return true;
                 }}
             />
-            <DigitCycle />
+            <Momentum hitAndRun />
             <DigitCycle parity />
             <Momentum />
             <p className='digit-analysis__note'>

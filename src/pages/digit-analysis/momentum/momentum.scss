@@ -370,3 +370,36 @@
         }
     }
 }
+
+.momentum--hit-run {
+    --desk-bg: #201924;
+    --desk-panel: #302438;
+    --desk-edge: #564257;
+    --desk-text: #faf0fc;
+    --desk-muted: #d1b8d5;
+    border-radius: 0.8rem;
+
+    .momentum__heading {
+        background: linear-gradient(112deg, #4f2d46, #241928 68%);
+        border-top: 3px solid #ffa777;
+        h2 {
+            color: #ffdfc8;
+            font-weight: 750;
+        }
+    }
+
+    .momentum__controls {
+        background: #281f2e;
+    }
+
+    .momentum__signal {
+        border-left-color: #ffac85;
+        > span { color: #ffac85; }
+        i { background: #ffac85; }
+        &.is-under {
+            border-left-color: #d5a6ff;
+            > span { color: #d5a6ff; }
+            i { background: #d5a6ff; }
+        }
+    }
+}

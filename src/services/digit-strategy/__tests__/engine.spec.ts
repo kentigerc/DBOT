@@ -1046,8 +1046,6 @@ it.each([1, 2, 3, 4, 5].flatMap(duration => (['over', 'under'] as const).map(sid
 it.each([
     [undefined, false],
     [undefined, true],
-    ['over2-under7', false],
-    ['over2-under7', true],
 ] as const)(
     'uses shared parity recovery for %s (Odd=%s), locks after confirmation and ends on the first win',
     async (strategy, odd) => {
@@ -1225,7 +1223,7 @@ describe('real recovery demo pauses', () => {
             takeProfit: 0,
             maxLosses,
         });
-        const direction = strategy === 'momentum-70' ? 'DIGITOVER' : 'DIGITEVEN';
+        const direction = strategy === 'momentum-70' || strategy === 'over2-under7' ? 'DIGITOVER' : 'DIGITEVEN';
         localStorage.setItem(
             'neto.digit-strategy.v1.DEMO-TEST',
             JSON.stringify({
